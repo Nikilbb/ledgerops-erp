@@ -121,6 +121,9 @@ input, select { padding: 7px 9px; border-radius: 7px; border: 1px solid var(--bo
 
 .toast { position: fixed; bottom: 20px; right: 20px; z-index: 80; background: var(--ink); color: var(--surface); padding: 10px 14px; border-radius: 8px; font-family: var(--font-mono); font-size: 0.78rem; box-shadow: 0 10px 28px rgba(0,0,0,0.28); }
 .toast.error { background: #b91c1c; color: #fff; }
+.fx-badge { font-family: var(--font-mono); font-size: 0.69rem; font-weight: 600; padding: 5px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.fx-badge.cached { background: var(--warn-soft); color: var(--warn); }
+textarea { width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 0.76rem; resize: vertical; }
 
 @media (max-width: 980px) {
   .app { grid-template-columns: 1fr; }

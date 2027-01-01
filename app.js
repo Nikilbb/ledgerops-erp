@@ -1,12 +1,20 @@
-// LedgerOps — Wholesale & E-Commerce ERP with Real Cross-Module Side Effects & Multi-Currency
+import {
+  DEFAULT_FX,
+  ROLE_PERMS,
+  callCloudFunction,
+  ensureWorkspaceMember,
+  fetchLiveFxRates,
+  initFirebaseIfConfigured,
+  loadCloudConfig,
+  saveCloudConfig,
+} from "./cloud.js";
+
+// LedgerOps — Wholesale & E-Commerce ERP with Live FX, Firebase Auth/Firestore Sync, RBAC & Slack/Stripe Hooks
 
 const STORAGE_KEY = "ledgerops_erp_v1";
-const RATES = {
-  EUR: { symbol: "€", rate: 1 },
-  USD: { symbol: "$", rate: 1.08 },
-  GBP: { symbol: "£", rate: 0.85 },
-  INR: { symbol: "₹", rate: 90.5 },
-};
+let RATES = { ...DEFAULT_FX };
+let activeRole = "admin";
+let cloud = null;
 
 const SEED = () => ({
   inventory: [
@@ -59,7 +67,19 @@ function toast(msg, isError = false) {
   toast._t = setTimeout(() => (el.hidden = true), 3000);
 }
 
+function can(perm) { return Boolean(ROLE_PERMS[activeRole]?.[perm]); }
+
+async function syncSkuCloud(item) {
+  if (!cloud?.auth?.currentUser) return;
+  const { setDoc, doc } = cloud.fsMod;
+  await setDoc(doc(cloud.db, "workspaces", cloud.cfg.workspaceId, "inventory", item.sku), item, { merge: true });
+}
+
 function adjustStock(sku, delta, reason) {
+  if (!can("canManageInventory")) {
+    toast(`Role "${ROLE_PERMS[activeRole].label}" cannot modify warehouse stock.`, true);
+    return false;
+  }
   const item = findSku(sku);
   if (!item) return false;
   const next = item.qty + delta;
@@ -70,11 +90,23 @@ function adjustStock(sku, delta, reason) {
   item.qty = next;
   data.audit.unshift({ text: `${reason}: ${delta > 0 ? "+" : ""}${delta} ${sku} (now ${item.qty})`, ts: nowTs() });
   persist();
+  syncSkuCloud(item).catch(() => {});
+  if (item.qty <= item.reorder) {
+    callCloudFunction("notifySlack", {
+      app: "LedgerOps ERP",
+      title: `Low Stock Alert: ${item.sku}`,
+      summary: `${item.name} is at ${item.qty} units (reorder threshold: ${item.reorder}).`,
+    }).catch(() => {});
+  }
   renderAll();
   return true;
 }
 
 function advancePo(id) {
+  if (!can("canManagePOs")) {
+    toast(`Only Admin or Warehouse can manage POs (current: ${ROLE_PERMS[activeRole].label}).`, true);
+    return;
+  }
   const po = data.pos.find((p) => p.id === id);
   if (!po) return;
   if (po.status === "Draft") {
@@ -89,6 +121,10 @@ function advancePo(id) {
 }
 
 function fulfillOrder(id) {
+  if (!can("canFulfillSO")) {
+    toast(`Only Admin or Warehouse can fulfill orders (current: ${ROLE_PERMS[activeRole].label}).`, true);
+    return;
+  }
   const so = data.orders.find((o) => o.id === id);
   if (!so || so.status === "Fulfilled") return;
   const item = findSku(so.sku);
@@ -101,6 +137,11 @@ function fulfillOrder(id) {
   const rev = item.price * so.qty;
   const cogs = item.cost * so.qty;
   adjustStock(so.sku, -so.qty, `${so.id} fulfilled (${so.customer})`);
+  callCloudFunction("notifySlack", {
+    app: "LedgerOps ERP",
+    title: `Order Fulfilled: ${so.id}`,
+    summary: `${so.customer} · ${so.qty} × ${so.sku} · Margin ${fmt(rev - cogs)}`,
+  }).catch(() => {});
   toast(`${so.id} fulfilled — margin ${fmt(rev - cogs)} realized!`);
 }
 
@@ -261,12 +302,125 @@ function init() {
 
   document.getElementById("soForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (!can("canCreateSO")) {
+      toast(`Role "${ROLE_PERMS[activeRole].label}" cannot create sales orders.`, true);
+      return;
+    }
     const fd = new FormData(e.target);
     const id = `SO-${Math.floor(Math.random() * 9000) + 1000}`;
     data.orders.unshift({ id, customer: fd.get("customer"), sku: fd.get("sku"), qty: Number(fd.get("qty")), status: "Pending", date: new Date().toISOString().slice(0, 10) });
     data.audit.unshift({ text: `${id} created (Pending): ${fd.get("qty")} × ${fd.get("sku")} for ${fd.get("customer")}`, ts: nowTs() });
     persist(); document.getElementById("soModal").hidden = true; renderAll(); toast(`${id} created`);
   });
+
+  document.getElementById("rolePreview").addEventListener("change", (e) => {
+    if (cloud?.auth?.currentUser) {
+      toast("Role is enforced by Firebase Auth + Firestore rules when signed in.");
+      e.target.value = activeRole;
+      return;
+    }
+    activeRole = e.target.value;
+    toast(`Switched preview role to ${ROLE_PERMS[activeRole].label}`);
+  });
+
+  // Live FX rates (Frankfurter API — free, zero API key)
+  fetchLiveFxRates().then((fx) => {
+    RATES = fx.rates;
+    const badge = document.getElementById("fxBadge");
+    if (badge) {
+      badge.textContent = fx.source === "LIVE" ? `FX LIVE · ${fx.date}` : `FX ${fx.source}`;
+      badge.className = `fx-badge ${fx.source === "LIVE" ? "" : "cached"}`;
+    }
+    renderAll();
+  });
+
+  // Cloud & Auth modal wiring
+  const cloudModal = document.getElementById("cloudModal");
+  const pill = document.getElementById("cloudStatusPill");
+  const authBox = document.getElementById("authBox");
+  const authForm = document.getElementById("authForm");
+  const authUserRow = document.getElementById("authUserRow");
+
+  async function refreshCloudState() {
+    const cfg = loadCloudConfig();
+    document.getElementById("cfgJson").value = cfg.firebaseConfig ? JSON.stringify(cfg.firebaseConfig, null, 2) : "";
+    document.getElementById("cfgWorkspace").value = cfg.workspaceId || "default";
+    document.getElementById("cfgFunctions").value = cfg.functionsBaseUrl || "";
+    document.getElementById("cfgStripe").value = cfg.stripePaymentLink || "";
+
+    const res = await initFirebaseIfConfigured();
+    if (!res.connected) {
+      cloud = null; pill.textContent = "DEMO MODE · LOCAL"; authBox.hidden = true; return;
+    }
+    cloud = res;
+    authBox.hidden = false;
+    pill.textContent = `FIREBASE · ${res.cfg.firebaseConfig.projectId}`;
+    res.authMod.onAuthStateChanged(res.auth, async (user) => {
+      if (!user) { authForm.hidden = false; authUserRow.hidden = true; return; }
+      authForm.hidden = true; authUserRow.hidden = false;
+      activeRole = await ensureWorkspaceMember(user, "warehouse");
+      document.getElementById("rolePreview").value = activeRole;
+      document.getElementById("authUserLabel").textContent = `Signed in as ${user.email || user.uid} · Role: ${ROLE_PERMS[activeRole].label}`;
+      const { collection, onSnapshot } = res.fsMod;
+      onSnapshot(collection(res.db, "workspaces", res.cfg.workspaceId, "inventory"), (snap) => {
+        if (!snap.empty) {
+          data.inventory = snap.docs.map((docSnap) => ({ sku: docSnap.id, ...docSnap.data() }));
+          persist();
+          renderAll();
+        }
+      });
+    });
+  }
+
+  document.getElementById("cloudBtn").addEventListener("click", () => { cloudModal.hidden = false; refreshCloudState(); });
+  document.getElementById("saveCloudCfg").addEventListener("click", async () => {
+    let firebaseConfig = null;
+    const raw = document.getElementById("cfgJson").value.trim();
+    if (raw) {
+      try { firebaseConfig = JSON.parse(raw); } catch { toast("Invalid Firebase Config JSON", true); return; }
+    }
+    saveCloudConfig({
+      firebaseConfig,
+      workspaceId: document.getElementById("cfgWorkspace").value.trim() || "default",
+      functionsBaseUrl: document.getElementById("cfgFunctions").value.trim(),
+      stripePaymentLink: document.getElementById("cfgStripe").value.trim(),
+    });
+    toast("Cloud settings saved — reconnecting…");
+    await refreshCloudState();
+  });
+  document.getElementById("clearCloudCfg").addEventListener("click", () => {
+    saveCloudConfig({ firebaseConfig: null, workspaceId: "default", functionsBaseUrl: "", stripePaymentLink: "" });
+    cloud = null; authBox.hidden = true; pill.textContent = "DEMO MODE · LOCAL";
+    toast("Switched back to Demo Mode");
+  });
+  authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!cloud) return;
+    try {
+      await cloud.authMod.signInWithEmailAndPassword(cloud.auth, document.getElementById("authEmail").value, document.getElementById("authPass").value);
+      toast("Signed in!");
+    } catch (err) { toast(err.message, true); }
+  });
+  document.getElementById("signUpBtn").addEventListener("click", async () => {
+    if (!cloud) return;
+    try {
+      await cloud.authMod.createUserWithEmailAndPassword(cloud.auth, document.getElementById("authEmail").value, document.getElementById("authPass").value);
+      toast("Account created!");
+    } catch (err) { toast(err.message, true); }
+  });
+  document.getElementById("googleAuthBtn").addEventListener("click", async () => {
+    if (!cloud) return;
+    try {
+      const provider = new cloud.authMod.GoogleAuthProvider();
+      await cloud.authMod.signInWithPopup(cloud.auth, provider);
+      toast("Signed in with Google!");
+    } catch (err) { toast(err.message, true); }
+  });
+  document.getElementById("signOutBtn").addEventListener("click", async () => {
+    if (cloud) await cloud.authMod.signOut(cloud.auth);
+    toast("Signed out");
+  });
+  refreshCloudState();
 }
 
 document.addEventListener("DOMContentLoaded", init);

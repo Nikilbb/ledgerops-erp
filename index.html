@@ -44,6 +44,13 @@
             <option value="GBP">GBP (£)</option>
             <option value="INR">INR (₹)</option>
           </select>
+          <span id="fxBadge" class="fx-badge" title="Live exchange rates via Frankfurter API">FX …</span>
+          <select id="rolePreview" class="ctrl" aria-label="Active role" title="Simulated in Demo Mode; enforced by Firebase Auth + Firestore rules when connected">
+            <option value="admin">Role: Admin</option>
+            <option value="warehouse">Role: Warehouse</option>
+            <option value="sales_rep">Role: Sales Rep</option>
+          </select>
+          <button id="cloudBtn" class="btn btn-ghost" type="button">Cloud &amp; Auth</button>
           <button id="newPoBtn" class="btn btn-ghost" type="button">+ New PO</button>
           <button id="newSoBtn" class="btn btn-primary" type="button">+ New Sales Order</button>
           <button id="exportBtn" class="btn btn-ghost" type="button">Export Inventory</button>
@@ -159,7 +166,48 @@
     </form>
   </div>
 
+  <!-- Cloud Auth, Firestore Sync & Integrations Modal -->
+  <div class="modal-wrap" id="cloudModal" hidden>
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <span class="badge neutral" id="cloudStatusPill">DEMO MODE · LOCAL</span>
+          <h2>Cloud Sync, Auth &amp; Integrations</h2>
+        </div>
+        <button type="button" class="icon-close" data-close="cloudModal">×</button>
+      </div>
+      <div class="field-grid">
+        <div class="field" style="grid-column:span 2;">
+          <label for="cfgJson">Firebase Web Config JSON</label>
+          <textarea id="cfgJson" rows="3" placeholder='{"apiKey":"...","authDomain":"...","projectId":"nikil-suite-crm-erp"}'></textarea>
+        </div>
+        <div class="field"><label for="cfgWorkspace">Workspace ID</label><input id="cfgWorkspace" value="default" /></div>
+        <div class="field"><label for="cfgFunctions">Cloud Functions Base URL</label><input id="cfgFunctions" placeholder="https://us-central1-....cloudfunctions.net" /></div>
+        <div class="field" style="grid-column:span 2;"><label for="cfgStripe">Stripe Payment Link (optional fallback)</label><input id="cfgStripe" placeholder="https://buy.stripe.com/test_..." /></div>
+      </div>
+      <div class="modal-actions" style="gap:8px;">
+        <button id="clearCloudCfg" class="btn btn-ghost" type="button">Use Demo Mode</button>
+        <button id="saveCloudCfg" class="btn btn-primary" type="button">Save &amp; Connect</button>
+      </div>
+      <div id="authBox" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);" hidden>
+        <div id="authUserRow" hidden>
+          <p class="subtitle" id="authUserLabel"></p>
+          <button id="signOutBtn" class="btn btn-ghost" type="button" style="margin-top:8px;">Sign Out</button>
+        </div>
+        <form id="authForm" class="field-grid">
+          <div class="field"><label>Email</label><input id="authEmail" type="email" required /></div>
+          <div class="field"><label>Password</label><input id="authPass" type="password" required minlength="6" /></div>
+          <div class="modal-actions" style="grid-column:span 2;margin-top:6px;gap:8px;justify-content:flex-start;">
+            <button class="btn btn-primary" type="submit">Sign In</button>
+            <button id="signUpBtn" class="btn btn-ghost" type="button">Create Account</button>
+            <button id="googleAuthBtn" class="btn btn-ghost" type="button">Google Sign-In</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
-  <script src="./app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
