@@ -18,7 +18,7 @@ export const DEFAULT_FX = {
 
 export async function fetchLiveFxRates() {
   try {
-    const resp = await fetch("https://api.frankfurter.app/latest?from=EUR&to=USD,GBP,INR", {
+    const resp = await fetch("https://open.er-api.com/v6/latest/EUR", {
       signal: AbortSignal.timeout(5000),
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -29,7 +29,8 @@ export async function fetchLiveFxRates() {
       GBP: { symbol: "£", rate: Number(json.rates.GBP) || DEFAULT_FX.GBP.rate },
       INR: { symbol: "₹", rate: Number(json.rates.INR) || DEFAULT_FX.INR.rate },
     };
-    const payload = { rates, date: json.date || new Date().toISOString().slice(0, 10), source: "LIVE" };
+    const date = json.time_last_update_utc ? new Date(json.time_last_update_utc).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+    const payload = { rates, date, source: "LIVE" };
     localStorage.setItem(FX_CACHE_KEY, JSON.stringify(payload));
     return payload;
   } catch {
