@@ -146,25 +146,37 @@ export async function callCloudFunction(endpointName, body) {
 export async function ensureWorkspaceMember(user, desiredRole = "admin") {
   if (!fb || !user) return "admin";
   const { workspaceId } = loadCloudConfig();
-  const { doc, getDoc, setDoc, serverTimestamp } = fb.fsMod;
+  const { doc, getDoc, setDoc, writeBatch, serverTimestamp } = fb.fsMod;
   const wsRef = doc(fb.db, "workspaces", workspaceId);
-  const wsSnap = await getDoc(wsRef);
-  if (!wsSnap.exists()) {
-    await setDoc(wsRef, {
+  const memRef = doc(fb.db, "workspaces", workspaceId, "members", user.uid);
+  try {
+    const memSnap = await getDoc(memRef);
+    if (memSnap.exists()) return memSnap.data().role || "warehouse";
+  } catch {
+    // Member doc not created yet or first-time workspace bootstrap
+  }
+  try {
+    const batch = writeBatch(fb.db);
+    batch.set(wsRef, {
       name: "My Workspace",
       ownerUid: user.uid,
       createdAt: serverTimestamp(),
     });
+    batch.set(memRef, {
+      role: "admin",
+      email: user.email || "",
+      displayName: user.displayName || user.email?.split("@")[0] || "Admin",
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return "admin";
+  } catch {
+    await setDoc(memRef, {
+      role: desiredRole,
+      email: user.email || "",
+      displayName: user.displayName || user.email?.split("@")[0] || "Member",
+      createdAt: serverTimestamp(),
+    });
+    return desiredRole;
   }
-  const memRef = doc(fb.db, "workspaces", workspaceId, "members", user.uid);
-  const memSnap = await getDoc(memRef);
-  if (memSnap.exists()) return memSnap.data().role || "sales_rep";
-  const role = !wsSnap.exists() || wsSnap.data()?.ownerUid === user.uid ? "admin" : desiredRole;
-  await setDoc(memRef, {
-    role,
-    email: user.email || "",
-    displayName: user.displayName || user.email?.split("@")[0] || "Member",
-    createdAt: serverTimestamp(),
-  });
-  return role;
 }
