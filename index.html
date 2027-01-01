@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LedgerOps — Wholesale &amp; E-Commerce ERP</title>
+  <meta name="description" content="Interactive SMB ERP with real cross-module workflows: receiving purchase orders auto-updates inventory stock, fulfilling sales orders validates stock & computes gross margin." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">LO</span>
+        <span>LedgerOps</span>
+      </div>
+      <nav class="side-nav" id="sideNav">
+        <button class="side-item active" data-view="overview" type="button">Overview</button>
+        <button class="side-item" data-view="inventory" type="button">Inventory (SKUs)</button>
+        <button class="side-item" data-view="pos" type="button">Purchase Orders</button>
+        <button class="side-item" data-view="orders" type="button">Sales Orders</button>
+        <button class="side-item" data-view="audit" type="button">Stock Audit Log</button>
+      </nav>
+      <div class="side-foot">
+        <div class="note">Wholesale ERP demo<br />Real cross-module stock math</div>
+        <button id="resetBtn" class="link-btn" type="button">Reset demo data</button>
+        <a class="back" href="https://nikilbb.github.io/" target="_blank" rel="noopener">← Portfolio</a>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Operations Overview</h1>
+          <p class="subtitle">Receiving POs adds stock · Fulfilling sales orders validates &amp; deducts stock + updates margin</p>
+        </div>
+        <div class="controls">
+          <select id="currencySel" class="ctrl" aria-label="Currency">
+            <option value="EUR">EUR (€)</option>
+            <option value="USD">USD ($)</option>
+            <option value="GBP">GBP (£)</option>
+            <option value="INR">INR (₹)</option>
+          </select>
+          <button id="newPoBtn" class="btn btn-ghost" type="button">+ New PO</button>
+          <button id="newSoBtn" class="btn btn-primary" type="button">+ New Sales Order</button>
+          <button id="exportBtn" class="btn btn-ghost" type="button">Export Inventory</button>
+          <button id="themeBtn" class="btn btn-ghost" type="button">Dark</button>
+        </div>
+      </header>
+
+      <section class="kpis" id="kpiGrid"></section>
+
+      <!-- Overview -->
+      <section id="view-overview" class="view active">
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-head"><div><h2>Low-Stock Reorder Alerts</h2><p>SKUs at or below reorder threshold</p></div></div>
+            <div id="lowStockList" class="alert-list"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><h2>Recent Stock Movements</h2><p>Automatic entries from POs, SOs &amp; manual edits</p></div></div>
+            <div id="recentMovements" class="feed"></div>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h2>Pending Sales Orders</h2><p>Click "Fulfill" to validate stock, deduct inventory, and realize gross margin</p></div></div>
+          <div class="table-wrap"><table id="overviewSoTable"></table></div>
+        </div>
+      </section>
+
+      <!-- Inventory -->
+      <section id="view-inventory" class="view">
+        <div class="panel">
+          <div class="panel-head row-head">
+            <div><h2>Inventory Ledger (SKUs)</h2><p>Live warehouse quantities, unit cost, sell price &amp; margin</p></div>
+            <input id="skuSearch" class="ctrl" type="search" placeholder="Search SKU or product…" aria-label="Search SKU" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>SKU</th><th>Product</th><th>Category</th><th>On Hand</th><th>Reorder Pt</th>
+                  <th>Unit Cost</th><th>Sell Price</th><th>Value</th><th>Status</th><th>Adjust</th>
+                </tr>
+              </thead>
+              <tbody id="invBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Purchase Orders -->
+      <section id="view-pos" class="view">
+        <div class="panel">
+          <div class="panel-head"><div><h2>Supplier Purchase Orders</h2><p>Advancing a PO to <strong>Received</strong> automatically increments SKU stock</p></div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>PO #</th><th>Supplier</th><th>SKU</th><th>Qty</th><th>Total Cost</th><th>ETA</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody id="poBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sales Orders -->
+      <section id="view-orders" class="view">
+        <div class="panel">
+          <div class="panel-head"><div><h2>Customer Sales Orders</h2><p>Fulfilling checks available stock (blocks overselling), deducts qty &amp; calculates COGS + margin</p></div></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Order #</th><th>Customer</th><th>SKU</th><th>Qty</th><th>Revenue</th><th>COGS</th><th>Margin</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody id="soBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Audit Log -->
+      <section id="view-audit" class="view">
+        <div class="panel">
+          <div class="panel-head"><div><h2>Inventory &amp; Order Audit Trail</h2><p>Every stock change, PO receipt &amp; sales fulfillment recorded chronologically</p></div></div>
+          <div id="auditFeed" class="feed"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- New PO Modal -->
+  <div class="modal-wrap" id="poModal" hidden>
+    <form class="modal" id="poForm">
+      <div class="modal-head"><h2>Create Purchase Order</h2><button type="button" class="icon-close" data-close="poModal">×</button></div>
+      <div class="field-grid">
+        <div class="field"><label>Supplier</label><input name="supplier" required value="NordicPack Wholesale" /></div>
+        <div class="field"><label>SKU</label><select name="sku" id="poSkuSel"></select></div>
+        <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" value="40" required /></div>
+        <div class="field"><label>ETA Date</label><input name="eta" type="date" required /></div>
+      </div>
+      <div class="modal-actions"><button class="btn btn-primary" type="submit">Create Draft PO</button></div>
+    </form>
+  </div>
+
+  <!-- New Sales Order Modal -->
+  <div class="modal-wrap" id="soModal" hidden>
+    <form class="modal" id="soForm">
+      <div class="modal-head"><h2>Create Sales Order</h2><button type="button" class="icon-close" data-close="soModal">×</button></div>
+      <div class="field-grid">
+        <div class="field"><label>Customer</label><input name="customer" required value="Berlin Roasters GmbH" /></div>
+        <div class="field"><label>SKU</label><select name="sku" id="soSkuSel"></select></div>
+        <div class="field"><label>Quantity</label><input name="qty" type="number" min="1" value="10" required /></div>
+      </div>
+      <div class="modal-actions"><button class="btn btn-primary" type="submit">Create Pending Order</button></div>
+    </form>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="./app.js"></script>
+</body>
+</html>
