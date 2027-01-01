@@ -41,6 +41,15 @@ export async function fetchLiveFxRates() {
   }
 }
 
+export const DEFAULT_FIREBASE_CONFIG = {
+  projectId: "nikil-suite-crm-erp",
+  appId: "1:376056952346:web:1dbc318d875124674883a3",
+  storageBucket: "nikil-suite-crm-erp.firebasestorage.app",
+  apiKey: "AIzaSyD5ue2TOUEpzVzVWsvyirFsnl_bypR30mk",
+  authDomain: "nikil-suite-crm-erp.firebaseapp.com",
+  messagingSenderId: "376056952346",
+};
+
 export function loadCloudConfig() {
   if (window.NIKIL_FIREBASE_CONFIG?.projectId) {
     return {
@@ -51,15 +60,20 @@ export function loadCloudConfig() {
     };
   }
   try {
-    return JSON.parse(localStorage.getItem(CONFIG_KEY) || "null") || {
-      firebaseConfig: null,
-      workspaceId: "default",
-      functionsBaseUrl: "",
-      stripePaymentLink: "",
-    };
-  } catch {
-    return { firebaseConfig: null, workspaceId: "default", functionsBaseUrl: "", stripePaymentLink: "" };
-  }
+    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || "null");
+    if (saved) {
+      return {
+        ...saved,
+        firebaseConfig: saved.firebaseConfig === "demo" ? null : saved.firebaseConfig || DEFAULT_FIREBASE_CONFIG,
+      };
+    }
+  } catch {}
+  return {
+    firebaseConfig: DEFAULT_FIREBASE_CONFIG,
+    workspaceId: "default",
+    functionsBaseUrl: "",
+    stripePaymentLink: "",
+  };
 }
 
 export function saveCloudConfig(cfg) {

@@ -389,7 +389,7 @@ function init() {
     await refreshCloudState();
   });
   document.getElementById("clearCloudCfg").addEventListener("click", () => {
-    saveCloudConfig({ firebaseConfig: null, workspaceId: "default", functionsBaseUrl: "", stripePaymentLink: "" });
+    saveCloudConfig({ firebaseConfig: "demo", workspaceId: "default", functionsBaseUrl: "", stripePaymentLink: "" });
     cloud = null; authBox.hidden = true; pill.textContent = "DEMO MODE · LOCAL";
     toast("Switched back to Demo Mode");
   });
